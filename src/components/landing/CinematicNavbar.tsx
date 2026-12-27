@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, Leaf, X } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -7,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 export const CinematicNavbar: React.FC = () => {
   const { user } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -21,7 +22,10 @@ export const CinematicNavbar: React.FC = () => {
 
   const scrollToSection = (id: string) => {
     setDrawerOpen(false);
-    if (location.pathname !== "/") return;
+    if (location.pathname !== "/") {
+      navigate(id === "home" ? "/" : `/#${id}`);
+      return;
+    }
     const el = document.getElementById(id);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -29,11 +33,11 @@ export const CinematicNavbar: React.FC = () => {
   };
 
   const centerLinks = [
-    { label: "Home", href: "#home", sectionId: "home" },
-    { label: "How It Works", href: "#how-it-works", sectionId: "how-it-works" },
-    { label: "Our Impact", href: "#impact", sectionId: "impact" },
+    { label: "Home", href: "/", sectionId: "home" },
+    { label: "How It Works", href: "/#how-it-works", sectionId: "how-it-works" },
+    { label: "Our Impact", href: "/#impact", sectionId: "impact" },
     { label: "About", to: "/about" },
-    { label: "Partners", href: "#partners", sectionId: "partners" },
+    { label: "Partners", href: "/#partners", sectionId: "partners" },
     { label: "Contact", to: "/contact" },
   ];
 
@@ -92,7 +96,7 @@ export const CinematicNavbar: React.FC = () => {
                   key={item.label}
                   href={item.href}
                   onClick={(e) => {
-                    if (location.pathname === "/" && item.sectionId) {
+                    if (item.sectionId) {
                       e.preventDefault();
                       scrollToSection(item.sectionId);
                     }
@@ -192,7 +196,7 @@ export const CinematicNavbar: React.FC = () => {
                       <a
                         href={item.href}
                         onClick={(e) => {
-                          if (location.pathname === "/" && item.sectionId) {
+                          if (item.sectionId) {
                             e.preventDefault();
                             scrollToSection(item.sectionId);
                           } else {
