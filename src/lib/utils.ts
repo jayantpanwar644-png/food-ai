@@ -74,12 +74,8 @@ export function resolveMediaUrl(url: string | undefined | null): string {
   return url;
 }
 
+import { mapAuthErrorMessage } from "@/lib/authHelpers";
+
 export function extractErrorMessage(err: unknown, fallback = "Something went wrong."): string {
-  const e = err as { response?: { data?: { detail?: unknown } }; message?: string };
-  const detail = e?.response?.data?.detail;
-  if (typeof detail === "string") return detail;
-  if (Array.isArray(detail) && detail.length > 0) {
-    return detail.map((d: { msg?: string }) => d?.msg || JSON.stringify(d)).join("; ");
-  }
-  return e?.message || fallback;
+  return mapAuthErrorMessage(err, fallback);
 }

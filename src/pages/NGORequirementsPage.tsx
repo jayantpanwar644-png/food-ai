@@ -77,7 +77,7 @@ export const NGORequirementsPage: React.FC = () => {
     }
   };
 
-  const handleDelete = async (id: number) => {
+  const handleDelete = async (id: string) => {
     try {
       await requirementsApi.remove(id);
       await loadReqs();

@@ -102,7 +102,7 @@ export const HistoryPage: React.FC = () => {
                         {formatDateTime(item.updated_at)}
                       </td>
                       <td className="py-3.5 text-right">
-                        <Link to={`/tracking/${item.donation_id}`}>
+                        <Link to={`/tracking/${item.allocation_id || item.id}`}>
                           <Button size="sm" variant="outline">View Timeline</Button>
                         </Link>
                       </td>

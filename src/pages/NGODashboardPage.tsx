@@ -26,11 +26,11 @@ import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { EmptyState, Skeleton } from "@/components/ui/EmptyState";
 import { useAuth } from "@/context/AuthContext";
 import { extractErrorMessage, formatTimeRemaining, getMatchBadgeStyle } from "@/lib/utils";
-import { dashboardApi, donationsApi, matchesApi, requestsApi, requirementsApi } from "@/services/api";
-import type { Donation, DonationRequest, FoodRequirement, MatchResult, NGODashboardData } from "@/types";
+import { allocationsApi, dashboardApi, donationsApi, matchesApi, requestsApi, requirementsApi } from "@/services/api";
+import type { Allocation, Donation, DonationRequest, FoodRequirement, MatchResult, NGODashboardData } from "@/types";
 
 export const NGODashboardPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, activeOrganization } = useAuth();
   const [stats, setStats] = useState<NGODashboardData | null>(null);
   const [nearbyDonations, setNearbyDonations] = useState<Donation[]>([]);
   const [requirements, setRequirements] = useState<FoodRequirement[]>([]);
@@ -39,18 +39,19 @@ export const NGODashboardPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState("");
   const [errMsg, setErrMsg] = useState("");
-  const [requestingId, setRequestingId] = useState<number | null>(null);
+  const [requestingId, setRequestingId] = useState<string | null>(null);
+  const [requestQuantities, setRequestQuantities] = useState<Record<string, string>>({});
 
   const loadAll = useCallback(async () => {
     try {
-      const [dash, dons, reqs, matchList, reqList] = await Promise.all([
-        dashboardApi.ngo(),
+      const [dons, reqs, matchList, reqList, allocs] = await Promise.all([
         donationsApi.list({ status: "available" }),
         requirementsApi.list(),
         matchesApi.list(),
         requestsApi.list(),
+        allocationsApi.list().catch(() => [] as Allocation[]),
       ]);
-      setStats(dash);
+      setStats(dashboardApi.computeNgoStats(dons, reqs, reqList, allocs));
       setNearbyDonations(dons);
       setRequirements(reqs);
       setMatches(matchList);
@@ -66,17 +67,54 @@ export const NGODashboardPage: React.FC = () => {
     loadAll();
   }, [loadAll]);
 
+  const handleCheckEligibility = async (donation: Donation) => {
+    if (!activeOrganization) {
+      setErrMsg("No active NGO organization selected.");
+      return;
+    }
+    setRequestingId(donation.id);
+    setMsg("");
+    setErrMsg("");
+    try {
+      const res = await allocationsApi.checkEligibility({
+        donation_id: donation.id,
+        candidate_organization_id: activeOrganization.id,
+      });
+      setMsg(`Eligibility snapshot created (${res.id}) — status: ${res.result_status}.`);
+    } catch (err) {
+      setErrMsg(extractErrorMessage(err));
+    } finally {
+      setRequestingId(null);
+    }
+  };
+
   const handleRequestDonation = async (donation: Donation) => {
+    const isExclusive = donation.allocation_mode === "exclusive";
+    const rawQty = isExclusive
+      ? donation.remaining_quantity_kg
+      : Number(requestQuantities[donation.id] ?? donation.remaining_quantity_kg);
+
+    if (!Number.isFinite(rawQty) || rawQty <= 0) {
+      setErrMsg("Please enter a positive quantity in kg.");
+      return;
+    }
+    if (rawQty > donation.remaining_quantity_kg) {
+      setErrMsg(
+        `Requested quantity (${rawQty} kg) cannot exceed remaining available quantity (${donation.remaining_quantity_kg} kg).`
+      );
+      return;
+    }
+
     setRequestingId(donation.id);
     setMsg("");
     setErrMsg("");
     try {
       await requestsApi.create({
         donation_id: donation.id,
-        requested_quantity_kg: donation.remaining_quantity_kg,
-        message: `Pickup request from ${user?.ngo_profile?.organization_name || user?.full_name}`,
+        requested_quantity_kg: rawQty,
+        message: `Pickup request (${rawQty} kg) from ${user?.ngo_profile?.organization_name || user?.full_name}`,
       });
-      setMsg(`Request sent for ${donation.food_name}! You will be notified when the donor confirms.`);
+      setMsg(`Request sent for ${rawQty} kg of ${donation.food_name}!`);
       await loadAll();
     } catch (err) {
       setErrMsg(extractErrorMessage(err));
@@ -98,14 +136,16 @@ export const NGODashboardPage: React.FC = () => {
           },
         ]
       : []),
-    ...nearbyDonations.map((d) => ({
-      id: d.id,
-      lat: d.latitude,
-      lng: d.longitude,
-      title: `${d.food_name} (${d.available_quantity_kg} kg)`,
-      subtitle: `${d.donor_summary?.organization_name || "Donor"} • ${d.pickup_location}`,
-      type: "donor" as const,
-    })),
+    ...nearbyDonations
+      .filter((d) => d.latitude != null && d.longitude != null)
+      .map((d) => ({
+        id: d.id,
+        lat: d.latitude as number,
+        lng: d.longitude as number,
+        title: `${d.food_name} (${d.available_quantity_kg} kg)`,
+        subtitle: `${d.donor_summary?.organization_name || "Donor"} • ${d.pickup_location}`,
+        type: "donor" as const,
+      })),
   ];
 
   return (
@@ -288,19 +328,53 @@ export const NGODashboardPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="mt-4 flex gap-2 border-t border-white/10 pt-3">
-                      <Link to={`/donations/${d.id}`} className="flex-1">
-                        <Button size="sm" variant="outline" className="w-full">Details</Button>
-                      </Link>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        className="flex-1"
-                        loading={requestingId === d.id}
-                        onClick={() => handleRequestDonation(d)}
-                      >
-                        Request Food
-                      </Button>
+                    <div className="mt-4 space-y-2.5 border-t border-white/10 pt-3">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <label className="text-stone-400">Request Qty (kg):</label>
+                        {d.allocation_mode === "exclusive" ? (
+                          <span className="font-semibold text-amber-300">
+                            {d.remaining_quantity_kg} kg (Exclusive)
+                          </span>
+                        ) : (
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0.5"
+                            max={d.remaining_quantity_kg}
+                            value={requestQuantities[d.id] ?? String(d.remaining_quantity_kg)}
+                            onChange={(e) =>
+                              setRequestQuantities((prev) => ({
+                                ...prev,
+                                [d.id]: e.target.value,
+                              }))
+                            }
+                            className="h-8 w-24 rounded-lg border border-white/15 bg-white/[0.04] px-2 text-right text-xs text-[#F5F5F0]"
+                          />
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Link to={`/donations/${d.id}`} className="flex-1">
+                          <Button size="sm" variant="outline" className="w-full">Details</Button>
+                        </Link>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          className="flex-1"
+                          loading={requestingId === d.id}
+                          onClick={() => handleCheckEligibility(d)}
+                        >
+                          Check Eligibility
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          className="flex-1"
+                          loading={requestingId === d.id}
+                          onClick={() => handleRequestDonation(d)}
+                        >
+                          Request Food
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -333,7 +407,7 @@ export const NGODashboardPage: React.FC = () => {
                             {r.donor_organization} • {r.pickup_location}
                           </p>
                         </div>
-                        <Link to={`/tracking/${r.donation_id}`}>
+                        <Link to="/tracking">
                           <Button size="sm" variant="secondary">
                             <Truck className="h-3.5 w-3.5" /> Track
                           </Button>

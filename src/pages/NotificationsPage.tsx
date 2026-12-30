@@ -31,7 +31,7 @@ export const NotificationsPage: React.FC = () => {
     load();
   }, [load]);
 
-  const handleMarkRead = async (id: number) => {
+  const handleMarkRead = async (id: string) => {
     await notificationsApi.markRead(id);
     await load();
   };

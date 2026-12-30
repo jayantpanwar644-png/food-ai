@@ -1,4 +1,6 @@
 export type UserRole = "donor" | "ngo";
+export type CapabilityName = "donor" | "recipient";
+export type MembershipRole = "owner" | "admin" | "operator" | "viewer";
 
 export const FOOD_CATEGORIES = [
   "Vegetarian",
@@ -29,8 +31,76 @@ export type StorageCondition =
   | "ambient_clean"
   | "improper";
 
+export type VerificationStatus =
+  | "unsubmitted"
+  | "submitted"
+  | "approved"
+  | "rejected"
+  | "needs_info"
+  | "withdrawn";
+
+export interface CapabilityVerification {
+  id: string;
+  organization_id: string;
+  capability: CapabilityName;
+  status: Exclude<VerificationStatus, "unsubmitted">;
+  submitted_by_user_id: string;
+  reviewer_user_id?: string | null;
+  submission_note?: string | null;
+  decision_reason?: string | null;
+  submitted_at: string;
+  decided_at?: string | null;
+}
+
+export interface OrganizationCapability {
+  capability: CapabilityName;
+  is_enabled: boolean;
+  verification_status: VerificationStatus;
+  organization_type?: string | null;
+  focus_area?: string | null;
+  registration_number?: string | null;
+  fssai_license?: string | null;
+  service_radius_km?: number | null;
+  beneficiary_capacity?: number | null;
+}
+
+export interface Organization {
+  id: string;
+  name: string;
+  address?: string | null;
+  city?: string | null;
+  contact_person?: string | null;
+  contact_phone?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  created_by_user_id: string;
+  created_at: string;
+  updated_at: string;
+  capabilities: OrganizationCapability[];
+}
+
+export interface OrganizationCreatePayload {
+  name: string;
+  address?: string | null;
+  city?: string | null;
+  contact_person?: string | null;
+  contact_phone?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  onboarding_key?: string | null;
+  capabilities: Array<{
+    capability: CapabilityName;
+    organization_type?: string | null;
+    focus_area?: string | null;
+    registration_number?: string | null;
+    fssai_license?: string | null;
+    service_radius_km?: number | null;
+    beneficiary_capacity?: number | null;
+  }>;
+}
+
 export interface DonorProfile {
-  id: number;
+  id: string;
   organization_name: string;
   organization_type: string;
   address: string;
@@ -45,7 +115,7 @@ export interface DonorProfile {
 }
 
 export interface NGOProfile {
-  id: number;
+  id: string;
   organization_name: string;
   registration_number?: string | null;
   focus_area: string;
@@ -62,32 +132,37 @@ export interface NGOProfile {
 }
 
 export interface User {
-  id: number;
+  id: string;
   email: string;
   role: UserRole;
   full_name: string;
   phone: string;
   is_active: boolean;
   created_at: string;
+  active_organization_id?: string | null;
+  organizations?: Organization[];
   donor_profile?: DonorProfile | null;
   ngo_profile?: NGOProfile | null;
 }
 
 export interface UploadedImage {
-  id: number;
-  file_name: string;
-  file_url: string;
-  storage_provider: string;
-  content_type: string;
-  file_size_bytes: number;
-  is_primary: boolean;
+  id: string;
+  file_name?: string;
+  file_url?: string;
+  signed_url?: string;
+  storage_provider?: string;
+  content_type?: string;
+  scan_status?: string;
+  file_size_bytes?: number;
+  is_primary?: boolean;
   created_at: string;
 }
 
 export interface Donation {
-  id: number;
-  donation_code: string;
-  donor_id: number;
+  id: string;
+  donation_code?: string;
+  donor_organization_id?: string;
+  donor_id?: string;
   food_name: string;
   food_category: FoodCategory;
   food_description: string;
@@ -101,17 +176,18 @@ export interface Donation {
   storage_condition: StorageCondition;
   estimated_people_served: number;
   pickup_location: string;
-  complete_address: string;
-  latitude: number;
-  longitude: number;
-  contact_number: string;
+  complete_address?: string;
+  latitude?: number;
+  longitude?: number;
+  contact_number?: string;
   additional_instructions?: string | null;
-  is_safe_for_donation: boolean;
+  allocation_mode?: "exclusive" | "partial";
+  is_safe_for_donation?: boolean;
   safety_notes?: string | null;
   status: string;
   images: UploadedImage[];
   donor_summary?: {
-    id: number;
+    id: string;
     full_name: string;
     organization_name: string;
     organization_type: string;
@@ -124,23 +200,24 @@ export interface Donation {
 }
 
 export interface FoodRequirement {
-  id: number;
-  requirement_code: string;
-  ngo_id: number;
+  id: string;
+  requirement_code?: string;
+  recipient_organization_id?: string;
+  ngo_id?: string;
   required_food_name: string;
   food_category: FoodCategory;
   required_quantity_kg: number;
   people_to_feed: number;
   preferred_pickup_location: string;
-  complete_address: string;
-  latitude: number;
-  longitude: number;
+  complete_address?: string;
+  latitude?: number;
+  longitude?: number;
   max_distance_km: number;
   required_delivery_time: string;
   additional_requirements?: string | null;
   status: string;
   ngo_summary?: {
-    id: number;
+    id: string;
     full_name: string;
     organization_name: string;
     focus_area: string;
@@ -152,11 +229,11 @@ export interface FoodRequirement {
 }
 
 export interface MatchResult {
-  id: number;
-  donation_id: number;
-  requirement_id: number;
-  ngo_id: number;
-  donor_id: number;
+  id: string;
+  donation_id: string;
+  requirement_id: string;
+  ngo_id: string;
+  donor_id: string;
   overall_score: number;
   match_label: "Excellent Match" | "Good Match" | "Moderate Match" | "Low Match";
   category_score: number;
@@ -184,16 +261,18 @@ export interface MatchResult {
 }
 
 export interface DonationRequest {
-  id: number;
-  donation_id: number;
-  requirement_id?: number | null;
-  ngo_id: number;
-  donor_id: number;
-  match_result_id?: number | null;
+  id: string;
+  donation_id: string;
+  requirement_id?: string | null;
+  requesting_organization_id?: string;
+  ngo_id?: string;
+  donor_id?: string;
+  match_result_id?: string | null;
+  eligibility_result_id?: string | null;
   requested_quantity_kg: number;
   proposed_pickup_time?: string | null;
   message?: string | null;
-  initiated_by: "ngo" | "donor";
+  initiated_by?: "ngo" | "donor";
   status: "pending" | "accepted" | "rejected" | "cancelled";
   responded_at?: string | null;
   created_at: string;
@@ -208,32 +287,54 @@ export interface DonationRequest {
   match_score?: number | null;
 }
 
+export interface Allocation {
+  id: string;
+  donation_id: string;
+  donor_organization_id: string;
+  recipient_organization_id: string;
+  request_id?: string | null;
+  eligibility_result_id?: string | null;
+  quantity_kg: number;
+  status: string;
+  confirmed_at?: string | null;
+  released_at?: string | null;
+  cancelled_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface StatusHistoryItem {
-  id: number;
+  id: string;
   status: string;
   previous_status?: string | null;
-  changed_by_user_id?: number | null;
+  changed_by_user_id?: string | null;
   changed_by_name?: string | null;
   notes?: string | null;
   created_at: string;
 }
 
 export interface TrackingRecord {
-  id: number;
-  donation_id: number;
-  donation_code: string;
-  food_name: string;
-  food_category: string;
+  id: string;
+  allocation_id?: string;
+  allocation_status?: string;
+  allocation_mode?: string;
+  unit?: string;
+  donation_id: string;
+  donation_code?: string;
+  food_name?: string;
+  food_category?: string;
   quantity_kg: number;
-  estimated_people_served: number;
-  donor_id: number;
-  donor_name: string;
-  donor_organization: string;
-  donor_phone: string;
-  donor_address: string;
-  donor_latitude: number;
-  donor_longitude: number;
-  ngo_id?: number | null;
+  estimated_people_served?: number;
+  safe_consumption_deadline?: string | null;
+  pickup_location?: string | null;
+  donor_id?: string;
+  donor_name?: string;
+  donor_organization?: string;
+  donor_phone?: string | null;
+  donor_address?: string | null;
+  donor_latitude?: number;
+  donor_longitude?: number;
+  ngo_id?: string | null;
   ngo_name?: string | null;
   ngo_organization?: string | null;
   ngo_phone?: string | null;
@@ -255,13 +356,13 @@ export interface TrackingRecord {
 }
 
 export interface NotificationItem {
-  id: number;
-  user_id: number;
+  id: string;
+  user_id: string;
   title: string;
   message: string;
   notification_type: string;
   related_entity_type?: string | null;
-  related_entity_id?: number | null;
+  related_entity_id?: string | null;
   link_url?: string | null;
   is_read: boolean;
   read_at?: string | null;
@@ -314,4 +415,127 @@ export interface NGODashboardData {
   unread_notifications: number;
   category_breakdown: CategoryStat[];
   monthly_trends: TrendPoint[];
+}
+
+export interface VerificationReviewQueueItem {
+  id: string;
+  organization_id: string;
+  organization_name: string;
+  organization_type?: string | null;
+  focus_area?: string | null;
+  city?: string | null;
+  fssai_license?: string | null;
+  registration_number?: string | null;
+  capability: "donor" | "recipient";
+  submitted_by_user_id: string;
+  submission_note?: string | null;
+  submitted_at: string;
+}
+
+export type FoodSafetyOutcome = "passed" | "rejected" | "human_review";
+
+export interface FoodSafetyAssessment {
+  id: string;
+  donation_id: string;
+  food_safety_rule_id?: string | null;
+  rule_version: string;
+  assessment_method: string;
+  outcome: FoodSafetyOutcome;
+  evidence: Record<string, unknown>;
+  reason_codes: string[];
+  decision_reason: string;
+  confirmed_hazard: boolean;
+  assessor_user_id: string;
+  assessed_at: string;
+  supersedes_assessment_id?: string | null;
+}
+
+export interface FoodSafetyRule {
+  id: string;
+  version: string;
+  food_category?: string | null;
+  rule_status: string;
+  effective_at: string;
+  expires_at?: string | null;
+}
+
+export interface FoodSafetyReviewDetails {
+  donation: {
+    id: string;
+    donor_organization_id: string;
+    food_name: string;
+    food_category: string;
+    food_description: string;
+    available_quantity_kg: number;
+    remaining_quantity_kg: number;
+    preparation_date: string;
+    preparation_time: string;
+    expiry_date: string;
+    safe_consumption_deadline: string;
+    food_condition: string;
+    storage_condition: string;
+    estimated_people_served: number;
+    pickup_location: string;
+    additional_instructions?: string | null;
+    donation_status: string;
+    allocation_mode: string;
+    version: number;
+  };
+  assessment: FoodSafetyAssessment | null;
+}
+
+export interface AllocationEligibilityResult {
+  id: string;
+  evaluation_run_id: string;
+  donation_id: string;
+  donation_code: string;
+  food_name: string;
+  donation_status: string;
+  allocation_mode: string;
+  remaining_quantity_kg: number;
+  safe_consumption_deadline: string;
+  expiry_date: string;
+  current_donation_version: number;
+  candidate_organization_id: string;
+  candidate_organization_name: string;
+  requirement_id?: string | null;
+  donation_version: number;
+  safety_assessment_id?: string | null;
+  result_status: "ineligible" | "review_required";
+  reason_codes: string[];
+  straight_line_distance_km?: number | null;
+  estimated_travel_seconds?: number | null;
+  route_provider?: string | null;
+  ranking_policy_version?: string | null;
+  ranking_score?: number | null;
+  rank_position?: number | null;
+  evaluated_at: string;
+  review_status: "pending" | "approved" | "rejected" | "needs_info" | "ineligible";
+  review_decision_reason?: string | null;
+  review_decided_at?: string | null;
+  allocation_id?: string | null;
+  allocation_status: "unallocated" | "reserved" | "confirmed" | "released" | "cancelled";
+  allocated_quantity_kg?: number | null;
+  is_stale: boolean;
+}
+
+export interface AllocationEligibilityReview {
+  id: string;
+  eligibility_result_id: string;
+  reviewer_user_id: string;
+  decision: "approved" | "rejected" | "needs_info";
+  suitability_evidence: Record<string, unknown>;
+  decision_reason: string;
+  decided_at: string;
+}
+
+export interface AllocationEligibilityReviewDetails {
+  eligibility_result_id: string;
+  donation_latitude?: number | null;
+  donation_longitude?: number | null;
+  recipient_latitude?: number | null;
+  recipient_longitude?: number | null;
+  straight_line_distance_km?: number | null;
+  route_provider?: string | null;
+  ranking_policy_version?: string | null;
 }

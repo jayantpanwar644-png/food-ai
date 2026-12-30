@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ArrowRight, Building2, HeartHandshake } from "lucide-react";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { FormField, Input, Select } from "@/components/ui/Input";
 import { useAuth } from "@/context/AuthContext";
+import { validateRegistrationInput } from "@/lib/authHelpers";
 import { extractErrorMessage } from "@/lib/utils";
 import type { UserRole } from "@/types";
 
@@ -36,17 +37,34 @@ export const RegisterPage: React.FC = () => {
   const [beneficiaryCapacity, setBeneficiaryCapacity] = useState("150");
 
   const [error, setError] = useState("");
+  const [infoMessage, setInfoMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+
     setError("");
+    setInfoMessage("");
+    const validationError = validateRegistrationInput({
+      email,
+      password,
+      fullName,
+      organizationName,
+    });
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
+    submittingRef.current = true;
     setLoading(true);
     try {
-      const user = await register({
+      const res = await register({
         role,
         full_name: fullName,
-        email,
+        email: email.trim(),
         phone,
         password,
         organization_name: organizationName,
@@ -60,10 +78,20 @@ export const RegisterPage: React.FC = () => {
         service_radius_km: Number(serviceRadiusKm) || 25,
         beneficiary_capacity: Number(beneficiaryCapacity) || 100,
       });
-      navigate(user.role === "ngo" ? "/ngo/dashboard" : "/donor/dashboard");
+      if (res.status === "confirmation_required") {
+        setInfoMessage(
+          res.message ||
+            "Account created! Please check your email and confirm your address before signing in."
+        );
+        return;
+      }
+      if (res.user) {
+        navigate(res.user.role === "ngo" ? "/ngo/dashboard" : "/donor/dashboard");
+      }
     } catch (err) {
       setError(extractErrorMessage(err, "Registration failed. Please check your inputs."));
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -132,6 +160,12 @@ export const RegisterPage: React.FC = () => {
             {error && (
               <div className="mb-5 rounded-xl border border-red-500/35 bg-red-950/60 px-4 py-3 text-xs font-medium text-red-300">
                 {error}
+              </div>
+            )}
+
+            {infoMessage && (
+              <div className="mb-5 rounded-xl border border-emerald-500/35 bg-emerald-950/60 px-4 py-3 text-xs font-medium text-emerald-300">
+                {infoMessage}
               </div>
             )}
 

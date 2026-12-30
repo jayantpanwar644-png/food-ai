@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { ArrowRight, KeyRound, Leaf, Mail } from "lucide-react";
@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { FormField, Input } from "@/components/ui/Input";
 import { useAuth } from "@/context/AuthContext";
+import { parseAuthCallbackParams } from "@/lib/authHelpers";
+import { supabase } from "@/lib/supabase";
 import { extractErrorMessage } from "@/lib/utils";
 import { authApi } from "@/services/api";
 
@@ -21,12 +23,39 @@ export const LoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
 
   const [mode, setMode] = useState<"login" | "forgot" | "reset">("login");
-  const [resetToken, setResetToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [infoMessage, setInfoMessage] = useState("");
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    const { error: cbError, type } = parseAuthCallbackParams(
+      window.location.search,
+      window.location.hash
+    );
+    if (cbError) {
+      setError(cbError);
+    } else if (type === "recovery") {
+      setMode("reset");
+      setInfoMessage("Recovery link verified. Enter your new password below.");
+    } else if (type === "signup") {
+      setInfoMessage("Email confirmed! Sign in below to complete your organization setup.");
+    }
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setMode("reset");
+        setInfoMessage("Recovery link verified. Enter your new password below.");
+      }
+    });
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setError("");
     setLoading(true);
     try {
@@ -35,43 +64,48 @@ export const LoginPage: React.FC = () => {
     } catch (err) {
       setError(extractErrorMessage(err, "Invalid email or password."));
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleForgot = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setError("");
     setInfoMessage("");
     setLoading(true);
     try {
-      const res = await authApi.forgotPassword(email);
-      setInfoMessage(
-        res.reset_token ? `${res.message} Token: ${res.reset_token}` : res.message
-      );
-      if (res.reset_token) {
-        setResetToken(res.reset_token);
-        setMode("reset");
-      }
+      const res = await authApi.forgotPassword(email.trim().toLowerCase());
+      setInfoMessage(res.message);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleReset = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
+    if (newPassword.length < 6) {
+      setError("Password must be at least 6 characters long.");
+      return;
+    }
+    submittingRef.current = true;
     setError("");
     setInfoMessage("");
     setLoading(true);
     try {
-      const res = await authApi.resetPassword({ token: resetToken, new_password: newPassword });
+      const res = await authApi.resetPassword({ new_password: newPassword });
       setInfoMessage(res.message);
       setMode("login");
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -199,7 +233,7 @@ export const LoginPage: React.FC = () => {
                     />
                   </FormField>
                   <Button type="submit" loading={loading} className="w-full" size="lg">
-                    Generate Reset Token
+                    Send Reset Link
                   </Button>
                   <button
                     type="button"
@@ -213,15 +247,7 @@ export const LoginPage: React.FC = () => {
 
               {mode === "reset" && (
                 <form onSubmit={handleReset} className="space-y-4">
-                  <FormField label="Reset Token">
-                    <Input
-                      required
-                      value={resetToken}
-                      onChange={(e) => setResetToken(e.target.value)}
-                      placeholder="Paste reset token"
-                    />
-                  </FormField>
-                  <FormField label="New Password" hint="Minimum 8 characters with letters and numbers">
+                  <FormField label="New Password" hint="Minimum 6 characters">
                     <Input
                       type="password"
                       required

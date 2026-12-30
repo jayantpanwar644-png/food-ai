@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Bell,
@@ -9,6 +9,7 @@ import {
   LogOut,
   Menu,
   PlusCircle,
+  ShieldCheck,
   Sparkles,
   Truck,
   UserCircle,
@@ -16,15 +17,36 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
+import { platformReviewsApi } from "@/services/api";
 
 export const AppLayout: React.FC<{ children: React.ReactNode; title?: string }> = ({ children, title }) => {
   const { user, unreadCount, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isReviewer, setIsReviewer] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!user?.id) {
+      setIsReviewer(false);
+      return;
+    }
+    platformReviewsApi
+      .me()
+      .then((res) => {
+        if (active) setIsReviewer(Boolean(res.is_reviewer));
+      })
+      .catch(() => {
+        if (active) setIsReviewer(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
 
   const isDonor = user?.role === "donor";
-  const navItems = isDonor
+  const baseNavItems = isDonor
     ? [
         { to: "/donor/dashboard", label: "Donor Dashboard", icon: LayoutDashboard },
         { to: "/donate", label: "Donate Food", icon: PlusCircle },
@@ -43,6 +65,13 @@ export const AppLayout: React.FC<{ children: React.ReactNode; title?: string }> 
         { to: "/notifications", label: "Notifications", icon: Bell, badge: unreadCount },
         { to: "/profile", label: "Profile", icon: UserCircle },
       ];
+
+  const navItems = isReviewer
+    ? [
+        ...baseNavItems,
+        { to: "/platform/reviews", label: "Safety Reviews", icon: ShieldCheck },
+      ]
+    : baseNavItems;
 
   const orgName = isDonor
     ? user?.donor_profile?.organization_name

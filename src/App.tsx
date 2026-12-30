@@ -17,6 +17,7 @@ import { NotFoundPage } from "@/pages/NotFoundPage";
 import { NotificationsPage } from "@/pages/NotificationsPage";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { RegisterPage } from "@/pages/RegisterPage";
+import { ReviewerDashboardPage } from "@/pages/ReviewerDashboardPage";
 import { TrackingPage } from "@/pages/TrackingPage";
 
 export const App: React.FC = () => (
@@ -120,6 +121,14 @@ export const App: React.FC = () => (
           element={
             <ProtectedRoute allowedRoles={["donor", "ngo"]}>
               <NotificationsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/platform/reviews"
+          element={
+            <ProtectedRoute allowedRoles={["donor", "ngo"]}>
+              <ReviewerDashboardPage />
             </ProtectedRoute>
           }
         />

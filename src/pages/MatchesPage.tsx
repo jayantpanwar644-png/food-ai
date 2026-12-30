@@ -35,7 +35,7 @@ export const MatchesPage: React.FC = () => {
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [minScore, setMinScore] = useState("0");
   const [selectedMatch, setSelectedMatch] = useState<MatchResult | null>(null);
-  const [actionBusyId, setActionBusyId] = useState<number | null>(null);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   const [errMsg, setErrMsg] = useState("");
 
@@ -45,7 +45,7 @@ export const MatchesPage: React.FC = () => {
       const data = await matchesApi.list({
         category: categoryFilter === "All" ? undefined : categoryFilter,
         min_score: Number(minScore) || 0,
-        requirement_id: reqFilter ? Number(reqFilter) : undefined,
+        requirement_id: reqFilter || undefined,
       });
       setMatches(data);
     } catch (err) {
@@ -106,10 +106,10 @@ export const MatchesPage: React.FC = () => {
         <div className="flex flex-col justify-between gap-4 rounded-2xl border border-white/10 bg-[#101210] p-5 sm:flex-row sm:items-center">
           <div>
             <h2 className="font-display text-xl font-bold text-[#F5F5F0]">
-              Transparent 5-Factor Match Recommendations
+              Safety-First Deterministic Match Recommendations
             </h2>
             <p className="text-xs text-stone-400">
-              Weighted scoring: Category (25%) • Quantity (20%) • Distance (20%) • Freshness (20%) • Pickup Feasibility (15%)
+              Hard gates: Verified Safety &amp; Capabilities • Category • Quantity • PostGIS Straight-line Distance • Safe Window
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">

@@ -32,6 +32,7 @@ export const DonateFoodPage: React.FC = () => {
   const [latitude, setLatitude] = useState(user?.donor_profile?.latitude || 28.9931);
   const [longitude, setLongitude] = useState(user?.donor_profile?.longitude || 77.0151);
   const [contactNumber, setContactNumber] = useState(user?.donor_profile?.contact_phone || user?.phone || "");
+  const [allocationMode, setAllocationMode] = useState<"partial" | "exclusive">("partial");
   const [instructions, setInstructions] = useState("");
 
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -75,6 +76,7 @@ export const DonateFoodPage: React.FC = () => {
         latitude,
         longitude,
         contact_number: contactNumber,
+        allocation_mode: allocationMode,
         additional_instructions: instructions || null,
       });
 
@@ -93,35 +95,46 @@ export const DonateFoodPage: React.FC = () => {
 
   if (createdDonation) {
     return (
-      <AppLayout title="Donation Published">
+      <AppLayout title={createdDonation.status === "available" ? "Donation Published" : "Donation Draft Saved"}>
         <Card className="mx-auto max-w-2xl">
           <CardContent className="p-8 text-center">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-950/60 text-emerald-400">
               <CheckCircle2 className="h-8 w-8" />
             </div>
             <p className="mt-4 text-xs font-semibold uppercase tracking-[0.2em] text-[#F26B27]">
-              Safety Verified & Live in AI Matching Engine
+              {createdDonation.status === "available"
+                ? "Safety Verified & Live"
+                : "Next Step: Submit Food-Safety Evidence & Publish"}
             </p>
             <h2 className="mt-2 font-display text-3xl font-bold text-[#F5F5F0]">
-              Donation Confirmed!
+              {createdDonation.status === "available" ? "Donation Published!" : "Donation Draft Saved"}
             </h2>
             <p className="mt-2 text-sm text-stone-400">
               Unique Donation ID:{" "}
               <span className="rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1 font-mono font-bold text-[#F26B27]">
-                {createdDonation.donation_code}
+                {createdDonation.donation_code || createdDonation.id}
               </span>
             </p>
             <div className="mt-5 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-left text-xs text-stone-400">
               <p><strong className="text-[#F5F5F0]">Food:</strong> {createdDonation.food_name} ({createdDonation.food_category})</p>
               <p className="mt-1"><strong className="text-[#F5F5F0]">Quantity:</strong> {createdDonation.available_quantity_kg} kg (~{createdDonation.estimated_people_served} people)</p>
-              <p className="mt-1"><strong className="text-[#F5F5F0]">Safety Note:</strong> {createdDonation.safety_notes}</p>
+              <p className="mt-1"><strong className="text-[#F5F5F0]">Allocation Mode:</strong> {createdDonation.allocation_mode === "exclusive" ? "Exclusive (single NGO)" : "Partial (multiple NGOs)"}</p>
+              <p className="mt-1"><strong className="text-[#F5F5F0]">Status:</strong> {createdDonation.status}</p>
+              <p className="mt-2 text-amber-300/90">
+                This donation is saved as a draft and is not visible to NGOs until food-safety evidence is submitted, passed by a platform reviewer, and published.
+              </p>
+              {createdDonation.images && createdDonation.images.length > 0 && (
+                <p className="mt-1 text-amber-400">
+                  <strong className="text-amber-300">Images ({createdDonation.images.length}):</strong> Stored privately (`scan_status: not_configured`). Image viewing and proof use remain disabled until malware scanning is configured.
+                </p>
+              )}
             </div>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <Link to={`/donations/${createdDonation.id}`}>
-                <Button variant="primary">View Donation Details</Button>
+                <Button variant="primary">Submit Safety Evidence &amp; Publish</Button>
               </Link>
-              <Link to="/matches">
-                <Button variant="secondary">View AI Matches</Button>
+              <Link to="/donor/dashboard">
+                <Button variant="secondary">Back to Dashboard</Button>
               </Link>
               <Button
                 variant="outline"
@@ -273,14 +286,25 @@ export const DonateFoodPage: React.FC = () => {
                 </FormField>
               </div>
 
-              <FormField label="Complete Pickup Address">
-                <Input
-                  required
-                  value={completeAddress}
-                  onChange={(e) => setCompleteAddress(e.target.value)}
-                  placeholder="Full building, floor, loading dock or gate instructions"
-                />
-              </FormField>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField label="Allocation Mode">
+                  <Select
+                    value={allocationMode}
+                    onChange={(e) => setAllocationMode(e.target.value as "partial" | "exclusive")}
+                  >
+                    <option value="partial">Partial Allocation (allow multiple NGOs)</option>
+                    <option value="exclusive">Exclusive Allocation (single NGO only)</option>
+                  </Select>
+                </FormField>
+                <FormField label="Complete Pickup Address">
+                  <Input
+                    required
+                    value={completeAddress}
+                    onChange={(e) => setCompleteAddress(e.target.value)}
+                    placeholder="Full building, floor, loading dock or gate instructions"
+                  />
+                </FormField>
+              </div>
 
               <div>
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
@@ -304,6 +328,9 @@ export const DonateFoodPage: React.FC = () => {
                     <span className="text-[11px] text-stone-500">JPG, PNG, WEBP</span>
                     <input type="file" accept="image/*" multiple className="hidden" onChange={handleFileChange} />
                   </label>
+                  <p className="mt-1.5 text-[11px] text-amber-400/90">
+                    Uploaded images are stored privately and remain inaccessible for viewing or tracking proofs until backend malware scanning is configured.
+                  </p>
                 </FormField>
 
                 <FormField label="Additional Instructions (Optional)">

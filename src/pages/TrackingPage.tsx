@@ -39,7 +39,7 @@ export const TrackingPage: React.FC = () => {
     setErrMsg("");
     try {
       if (id) {
-        const rec = await trackingApi.get(Number(id));
+        const rec = await trackingApi.get(id);
         setSelected(rec);
       } else {
         const list = await trackingApi.list();
@@ -60,13 +60,17 @@ export const TrackingPage: React.FC = () => {
   }, [loadTracking]);
 
   const handleAdvanceStatus = async (nextStatus: string) => {
-    if (!selected) return;
+    if (!selected || updating) return;
+    if (selected.allocation_status !== "confirmed") {
+      setErrMsg("Allocation must be confirmed before advancing pickup and delivery tracking.");
+      return;
+    }
     setUpdating(true);
     setErrMsg("");
     setMsg("");
     try {
-      const updated = await trackingApi.updateStatus(selected.donation_id, {
-        status: nextStatus,
+      const updated = await trackingApi.updateStatus(selected.allocation_id || selected.donation_id, {
+        next_status: nextStatus,
         notes: notes || undefined,
         volunteer_name: volunteerName || undefined,
         volunteer_phone: volunteerPhone || undefined,
@@ -90,15 +94,19 @@ export const TrackingPage: React.FC = () => {
 
   const mapPoints: MapMarkerPoint[] = selected
     ? [
-        {
-          id: `donor-${selected.donation_id}`,
-          lat: selected.donor_latitude,
-          lng: selected.donor_longitude,
-          title: selected.donor_organization,
-          subtitle: selected.donor_address,
-          type: "donor",
-        },
-        ...(selected.ngo_latitude && selected.ngo_longitude
+        ...(selected.donor_latitude != null && selected.donor_longitude != null
+          ? [
+              {
+                id: `donor-${selected.donation_id}`,
+                lat: selected.donor_latitude,
+                lng: selected.donor_longitude,
+                title: selected.donor_organization || "Donor",
+                subtitle: selected.donor_address || "",
+                type: "donor" as const,
+              },
+            ]
+          : []),
+        ...(selected.ngo_latitude != null && selected.ngo_longitude != null
           ? [
               {
                 id: `ngo-${selected.ngo_id}`,
@@ -114,7 +122,11 @@ export const TrackingPage: React.FC = () => {
     : [];
 
   const routeLine: [[number, number], [number, number]] | undefined =
-    selected && selected.ngo_latitude && selected.ngo_longitude
+    selected &&
+    selected.donor_latitude != null &&
+    selected.donor_longitude != null &&
+    selected.ngo_latitude != null &&
+    selected.ngo_longitude != null
       ? [
           [selected.donor_latitude, selected.donor_longitude],
           [selected.ngo_latitude, selected.ngo_longitude],
@@ -183,15 +195,34 @@ export const TrackingPage: React.FC = () => {
                     <div>
                       <span className="font-mono text-xs font-bold text-[#F26B27]">{selected.donation_code}</span>
                       <h2 className="mt-1 font-display text-2xl font-bold text-[#F5F5F0]">
-                        {selected.food_name} ({selected.quantity_kg} kg)
+                        {selected.food_name || "Allocated Donation"} ({selected.quantity_kg} {selected.unit || "kg"})
                       </h2>
                       <p className="text-xs text-stone-400">
-                        Serves ~{selected.estimated_people_served} people • Category: {selected.food_category}
+                        {selected.estimated_people_served ? `Serves ~${selected.estimated_people_served} people • ` : ""}
+                        Category: {selected.food_category || "Not specified"}
+                        {selected.safe_consumption_deadline
+                          ? ` • Safe until ${formatDateTime(selected.safe_consumption_deadline)}`
+                          : ""}
                       </p>
                     </div>
-                    <Badge variant={selected.current_status === "Donation Completed" ? "success" : "accent"} className="px-3 py-1 text-xs">
-                      {selected.current_status}
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selected.allocation_status && (
+                        <Badge
+                          variant={
+                            selected.allocation_status === "confirmed" || selected.allocation_status === "completed"
+                              ? "success"
+                              : selected.allocation_status === "reserved"
+                              ? "warning"
+                              : "danger"
+                          }
+                        >
+                          Allocation: {selected.allocation_status}
+                        </Badge>
+                      )}
+                      <Badge variant={selected.current_status === "Donation Completed" ? "success" : "accent"} className="px-3 py-1 text-xs">
+                        {selected.current_status}
+                      </Badge>
+                    </div>
                   </div>
 
                   {/* 6-Step Visual Progress Timeline */}
@@ -218,7 +249,7 @@ export const TrackingPage: React.FC = () => {
                   </div>
 
                   {/* Advance Status Controls */}
-                  {nextStage && selected.ngo_id && (
+                  {nextStage && selected.allocation_status === "confirmed" ? (
                     <div className="mt-8 rounded-2xl border border-[#F26B27]/30 bg-[#F26B27]/10 p-5">
                       <h3 className="font-display text-base font-semibold text-[#F5F5F0]">
                         Update Lifecycle Status
@@ -253,8 +284,11 @@ export const TrackingPage: React.FC = () => {
                           />
                         </FormField>
                       </div>
+                      <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-200">
+                        Proof media attachment is disabled until malware scanning is configured (`scan_status: not_configured`). Tracking transitions proceed without proof attachment.
+                      </div>
                       <div className="mt-4 flex flex-wrap gap-3">
-                        <Button loading={updating} onClick={() => handleAdvanceStatus(nextStage)}>
+                        <Button loading={updating} disabled={updating} onClick={() => handleAdvanceStatus(nextStage)}>
                           Mark as {nextStage}
                         </Button>
                         <Link to={`/donations/${selected.donation_id}`}>
@@ -262,13 +296,15 @@ export const TrackingPage: React.FC = () => {
                         </Link>
                       </div>
                     </div>
-                  )}
-
-                  {!selected.ngo_id && (
+                  ) : nextStage && selected.allocation_status === "reserved" ? (
                     <div className="mt-6 rounded-xl border border-amber-500/35 bg-amber-950/40 px-4 py-3 text-xs text-amber-200">
-                      Awaiting NGO acceptance. Pickup and delivery tracking stages unlock once an NGO request is accepted.
+                      This allocation is currently <strong>reserved</strong> and must be confirmed by the donor or recipient organization before pickup and delivery tracking can begin.
                     </div>
-                  )}
+                  ) : nextStage && selected.allocation_status && selected.allocation_status !== "confirmed" ? (
+                    <div className="mt-6 rounded-xl border border-rose-500/35 bg-rose-950/40 px-4 py-3 text-xs text-rose-200">
+                      Tracking transitions are disabled because this allocation is <strong>{selected.allocation_status}</strong>.
+                    </div>
+                  ) : null}
                 </CardContent>
               </Card>
 
@@ -346,10 +382,15 @@ export const TrackingPage: React.FC = () => {
                         <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#F26B27]" />
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
+                            {h.previous_status && (
+                              <span className="text-xs text-stone-400">{h.previous_status} &rarr;</span>
+                            )}
                             <span className="text-sm font-semibold text-[#F5F5F0]">{h.status}</span>
                             <span className="text-xs text-stone-400">• {formatDateTime(h.created_at)}</span>
-                            {h.changed_by_name && (
-                              <span className="text-xs text-stone-500">by {h.changed_by_name}</span>
+                            {h.changed_by_user_id && (
+                              <span className="font-mono text-[11px] text-stone-500">
+                                actor {h.changed_by_user_id}
+                              </span>
                             )}
                           </div>
                           {h.notes && <p className="mt-0.5 text-xs text-stone-400">{h.notes}</p>}
